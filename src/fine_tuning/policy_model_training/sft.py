@@ -7,7 +7,7 @@ from transformers.trainer_callback import (
     TrainerCallback,
     EarlyStoppingCallback,
 )
-import json
+from huggingface_hub import create_repo, get_token
 import os
 import torch
 
@@ -27,14 +27,18 @@ model, tokenizer = FastLanguageModel.from_pretrained(
 model = FastLanguageModel.get_peft_model(
     model,
     r=64,
-    lora_alpha=124,
-    lora_dropout=False,
+    lora_alpha=128,
+    lora_dropout=0,
+    bias="none",
+    use_gradient_checkpointing="unsloth",
     target_modules=[
         "q_proj",
         "k_proj",
         "v_proj",
         "o_proj",
         "gate_proj",
+        "up_proj",
+        "down_proj",
     ],
 )
 
@@ -51,10 +55,10 @@ def _process_batch_examples(batch):
     for raw_asr, refined_text in zip(batch["raw_asr"], batch["refined_text"]):
         messages = [
             {"role": "system", "content": policy_system_prompt},
-            {"role": "user", "content": f"raw transcript : {raw_asr}"},
+            {"role": "user", "content": f"Raw transcript:\n{raw_asr}"},
             {
                 "role": "assistant",
-                "content": json.dumps({"refined_output": refined_text}),
+                "content": refined_text,
             },
         ]
         samples.append(
@@ -116,13 +120,14 @@ training_args = SFTConfig(
     eval_steps=50,
     save_strategy="steps",
     save_steps=50,
+    save_total_limit=2,
     num_train_epochs=2,
     per_device_train_batch_size=8,
     gradient_accumulation_steps=4,
     learning_rate=2e-4,
     optim="adamw_8bit",
     lr_scheduler_type="cosine",
-    warmup_ratio=0.1,
+    warmup_steps=0.1,
     dataset_text_field="text",
     max_seq_length=max_seq_length,
     logging_steps=10,
@@ -135,7 +140,7 @@ training_args = SFTConfig(
 
 class CustomPrinter(TrainerCallback):
     def on_log(self, args, state, control, logs=None, **kwargs):
-        if int(os.environ.get("LOCAL_RANK", 0)) == 0 and logs:
+        if state.is_world_process_zero and logs:
             if "loss" in logs:
                 print(
                     f" steps : {state.global_step} | loss : {logs.get('loss')} | lr : {logs.get('learning_rate')}"
@@ -163,14 +168,29 @@ trainer = train_on_responses_only(
 trainer.remove_callback(PrinterCallback)
 
 if __name__ == "__main__":
-    HF_TOKEN = os.environ.get("HF_TOKEN")
+    HF_TOKEN = os.environ.get("HF_TOKEN") or get_token()
     HF_REPO = "pankaj0/llama-3.2-3b-asr-sft"
+    LOCAL_SAVE_DIR = "./outputs/final_adapter"
+
+    if local_rank == 0 and not HF_TOKEN:
+        print(
+            "[WARNING] No HF_TOKEN found (env var or cached Hugging Face login). "
+            f"Will save locally to {LOCAL_SAVE_DIR} and skip Hub push."
+        )
+
     trainer.train()
+    trainer.accelerator.wait_for_everyone()
 
-    print(f"Pushing trained model to Hugging Face Hub: {HF_REPO}...")
+    if trainer.is_world_process_zero():
+        print(f"Saving trained LoRA adapter locally to {LOCAL_SAVE_DIR}...")
+        model.save_pretrained(LOCAL_SAVE_DIR)
+        tokenizer.save_pretrained(LOCAL_SAVE_DIR)
 
-    # Push the lightweight LoRA adapter (~50MB)
-    model.push_to_hub(HF_REPO, token=HF_TOKEN)
-    tokenizer.push_to_hub(HF_REPO, token=HF_TOKEN)
+        if HF_TOKEN:
+            print(f"Pushing trained model to Hugging Face Hub: {HF_REPO}...")
+            create_repo(HF_REPO, token=HF_TOKEN, exist_ok=True)
+            # Push the lightweight LoRA adapter (~50MB)
+            model.push_to_hub(HF_REPO, token=HF_TOKEN)
+            tokenizer.push_to_hub(HF_REPO, token=HF_TOKEN)
 
     print("[DONE]")
