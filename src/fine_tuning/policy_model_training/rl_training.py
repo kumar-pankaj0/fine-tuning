@@ -17,7 +17,7 @@ import transformers
 
 transformers.logging.set_verbosity_error()
 
-POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-sft"
+POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-refiner-merged"
 JUDGE_MODEL = "pankaj0/qwen-post-refine-judge"
 
 os.environ["UNSLOTH_ENABLE_LOGGING"] = "0"
@@ -392,7 +392,7 @@ def _formatting_policy_model_func(batch):
     return {"prompt": convos, "raw_asr": raw_asr}
 
 
-def format_dataset(policy_dataset_path: str = "./datasets/rl_data_generation/data/grpo_train.json"):
+def format_dataset(policy_dataset_path: str = "./datasets/data_full.json"):
     dataset = load_dataset("json", data_files=policy_dataset_path, split="train")
 
     train_dataset = dataset.map(_formatting_policy_model_func, batched=True)
@@ -435,4 +435,28 @@ grpo_trainer.remove_callback(PrinterCallback)
 
 
 if __name__ == "__main__":
+    hf_token = os.getenv("HF_TOKEN")
+    if not hf_token:
+        raise ValueError("HF_TOKEN environment variable is not set.")
+
+    HF_REPO = "pankaj0/llama-3.2-3b-asr-refiner-grpo"
+    print("[DATASET] is loaded correctly")
     grpo_trainer.train()
+
+    if grpo_trainer.accelerator.is_main_process:
+        print(f"Pushing trained model to Hugging Face Hub: {HF_REPO}...")
+
+        # Option A: Push the lightweight LoRA adapter (~50MB)
+        policy_model.push_to_hub(HF_REPO, token=hf_token)
+        policy_tokenizer.push_to_hub(HF_REPO, token=hf_token)
+
+        print("[DONE]")
+        # Option B: Push the fully merged 16-bit standalone model (~6GB)
+        # policy_model.push_to_hub_merged(
+        #     HF_REPO + "-merged",
+        #     tokenizer=policy_tokenizer,
+        #     save_method="merged_16bit",
+        #     token=hf_token,
+        # )
+
+        print("Upload complete!")
