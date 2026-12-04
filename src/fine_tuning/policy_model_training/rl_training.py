@@ -17,7 +17,7 @@ import transformers
 
 transformers.logging.set_verbosity_error()
 
-POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-refiner-merged"
+POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-sft"
 JUDGE_MODEL = "pankaj0/qwen-post-refine-judge"
 
 os.environ["UNSLOTH_ENABLE_LOGGING"] = "0"
@@ -392,7 +392,7 @@ def _formatting_policy_model_func(batch):
     return {"prompt": convos, "raw_asr": raw_asr}
 
 
-def format_dataset(policy_dataset_path: str = "./datasets/data_full.json"):
+def format_dataset(policy_dataset_path: str = "./datasets/rl_data_generation/data/grpo_train.json"):
     dataset = load_dataset("json", data_files=policy_dataset_path, split="train")
 
     train_dataset = dataset.map(_formatting_policy_model_func, batched=True)
