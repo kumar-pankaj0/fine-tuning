@@ -8,7 +8,10 @@ Usage examples (from the fine_tuning repo root):
 2. Full training run (150 steps + push to Hugging Face Hub):
    HF_TOKEN="hf_..." accelerate launch --num_processes 2 src/fine_tuning/policy_model_training/rl_training.py --max-steps 150
 
-3. Single-GPU smoke test:
+3. Resume from a Kaggle checkpoint (e.g. checkpoint-300 up to 800 total steps):
+   HF_TOKEN="hf_..." accelerate launch --num_processes 2 src/fine_tuning/policy_model_training/rl_training.py --checkpoint checkpoint-300 --max-steps 800
+
+4. Single-GPU smoke test:
    python src/fine_tuning/policy_model_training/rl_training.py --max-steps 1 --no-push
 """
 
@@ -37,14 +40,29 @@ POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-sft-merged"
 JUDGE_MODEL = "pankaj0/qwen-post-refine-judge"
 
 
+KAGGLE_CHECKPOINT_DIRS = (
+    "/kaggle/input/notebooks/gspeter/grpo-training/output/grpo_traning",
+    "../input/notebooks/gspeter/grpo-training/output/grpo_traning",
+    "./output/grpo_traning",
+)
+
+
 def parse_args(argv=None):
-    """Parse CLI arguments so training steps and Hub push can be controlled."""
+    """Parse CLI arguments so training steps, checkpoint resume, and Hub push can be controlled."""
     parser = argparse.ArgumentParser(description="GRPO RL training for ASR refiner")
     parser.add_argument(
         "--max-steps",
         type=int,
         default=150,
-        help="Total optimizer steps to run (use 1 for a quick smoke test).",
+        help="Total global optimizer steps to reach (e.g. 800 when resuming from checkpoint-300 for 500 more steps).",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        "--resume-from-checkpoint",
+        dest="checkpoint",
+        type=str,
+        default=None,
+        help="Checkpoint folder name (e.g. checkpoint-300) or full path to resume from. Default: start from scratch.",
     )
     parser.add_argument(
         "--no-push",
@@ -54,7 +72,45 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def resolve_checkpoint_path(checkpoint: str | None, max_steps: int) -> str | None:
+    """Resolve a checkpoint folder name or path and verify max_steps exceeds saved global_step."""
+    if not checkpoint:
+        return None
+
+    cleaned = checkpoint.strip().rstrip("/")
+    resolved = None
+    if os.path.isdir(cleaned):
+        resolved = cleaned
+    else:
+        for base_dir in KAGGLE_CHECKPOINT_DIRS:
+            candidate = os.path.join(base_dir, cleaned)
+            if os.path.isdir(candidate):
+                resolved = candidate
+                break
+
+    if resolved is None:
+        raise FileNotFoundError(
+            f"Checkpoint '{checkpoint}' not found in any expected directory: {KAGGLE_CHECKPOINT_DIRS}"
+        )
+
+    state_path = os.path.join(resolved, "trainer_state.json")
+    if os.path.isfile(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                saved_step = json.load(f).get("global_step")
+            if isinstance(saved_step, int) and max_steps <= saved_step:
+                raise ValueError(
+                    f"Checkpoint global_step ({saved_step}) >= --max-steps ({max_steps}). "
+                    f"Pass --max-steps higher than {saved_step} (for example {saved_step + 500})."
+                )
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    return resolved
+
+
 cli_args = parse_args() if __name__ == "__main__" else parse_args([])
+resume_checkpoint_path = resolve_checkpoint_path(cli_args.checkpoint, cli_args.max_steps)
 
 os.environ["UNSLOTH_ENABLE_LOGGING"] = "0"
 warnings.filterwarnings("ignore")
@@ -532,8 +588,14 @@ if __name__ == "__main__":
             raise ValueError("HF_TOKEN environment variable is not set.")
 
     HF_REPO = "pankaj0/llama-3.2-3b-asr-refiner-grpo"
-    print(f"[DATASET] is loaded correctly (max_steps={cli_args.max_steps})")
-    grpo_trainer.train()
+    if resume_checkpoint_path:
+        print(
+            f"[RESUME] Resuming from {resume_checkpoint_path} "
+            f"(target max_steps={cli_args.max_steps})"
+        )
+    else:
+        print(f"[DATASET] is loaded correctly (max_steps={cli_args.max_steps})")
+    grpo_trainer.train(resume_from_checkpoint=resume_checkpoint_path)
 
     if not cli_args.no_push and grpo_trainer.accelerator.is_main_process:
         print(f"Pushing trained model to Hugging Face Hub: {HF_REPO}...")
