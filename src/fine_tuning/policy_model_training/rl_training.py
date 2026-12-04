@@ -1,3 +1,18 @@
+"""GRPO RL training script for the ASR post-processor policy model.
+
+Usage examples (from the fine_tuning repo root):
+
+1. Smoke test (1 step, skip Hugging Face Hub push):
+   accelerate launch --num_processes 2 src/fine_tuning/policy_model_training/rl_training.py --max-steps 1 --no-push
+
+2. Full training run (150 steps + push to Hugging Face Hub):
+   HF_TOKEN="hf_..." accelerate launch --num_processes 2 src/fine_tuning/policy_model_training/rl_training.py --max-steps 150
+
+3. Single-GPU smoke test:
+   python src/fine_tuning/policy_model_training/rl_training.py --max-steps 1 --no-push
+"""
+
+import argparse
 import re
 import torch
 from unsloth import FastLanguageModel
@@ -17,8 +32,28 @@ import transformers
 
 transformers.logging.set_verbosity_error()
 
-POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-refiner-merged"
+POLICY_MODEL = "pankaj0/llama-3.2-3b-asr-sft"
 JUDGE_MODEL = "pankaj0/qwen-post-refine-judge"
+
+
+def parse_args(argv=None):
+    """Parse CLI arguments so training steps and Hub push can be controlled."""
+    parser = argparse.ArgumentParser(description="GRPO RL training for ASR refiner")
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=150,
+        help="Total optimizer steps to run (use 1 for a quick smoke test).",
+    )
+    parser.add_argument(
+        "--no-push",
+        action="store_true",
+        help="Skip Hugging Face Hub upload and HF_TOKEN check.",
+    )
+    return parser.parse_args(argv)
+
+
+cli_args = parse_args() if __name__ == "__main__" else parse_args([])
 
 os.environ["UNSLOTH_ENABLE_LOGGING"] = "0"
 warnings.filterwarnings("ignore")
@@ -392,7 +427,7 @@ def _formatting_policy_model_func(batch):
     return {"prompt": convos, "raw_asr": raw_asr}
 
 
-def format_dataset(policy_dataset_path: str = "./datasets/data_full.json"):
+def format_dataset(policy_dataset_path: str = "./datasets/rl_data_generation/data/grpo_train.json"):
     dataset = load_dataset("json", data_files=policy_dataset_path, split="train")
 
     train_dataset = dataset.map(_formatting_policy_model_func, batched=True)
@@ -406,7 +441,7 @@ grpo_config = GRPOConfig(
     per_device_train_batch_size=1,
     gradient_accumulation_steps=4,
     num_generations=8,
-    max_steps=150,
+    max_steps=cli_args.max_steps,
     learning_rate=5e-6,
     lr_scheduler_type="cosine",
     optim="paged_adamw_8bit",
@@ -435,15 +470,17 @@ grpo_trainer.remove_callback(PrinterCallback)
 
 
 if __name__ == "__main__":
-    hf_token = os.getenv("HF_TOKEN")
-    if not hf_token:
-        raise ValueError("HF_TOKEN environment variable is not set.")
+    hf_token = None
+    if not cli_args.no_push:
+        hf_token = os.getenv("HF_TOKEN")
+        if not hf_token:
+            raise ValueError("HF_TOKEN environment variable is not set.")
 
     HF_REPO = "pankaj0/llama-3.2-3b-asr-refiner-grpo"
-    print("[DATASET] is loaded correctly")
+    print(f"[DATASET] is loaded correctly (max_steps={cli_args.max_steps})")
     grpo_trainer.train()
 
-    if grpo_trainer.accelerator.is_main_process:
+    if not cli_args.no_push and grpo_trainer.accelerator.is_main_process:
         print(f"Pushing trained model to Hugging Face Hub: {HF_REPO}...")
 
         # Option A: Push the lightweight LoRA adapter (~50MB)
