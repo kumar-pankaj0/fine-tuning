@@ -1,0 +1,7 @@
+model = load_model(model_name)
+user_prompt = format_datase_user_prompt(eval_dataset)
+messages = get_base_messages(system_prompt, user_prompt)
+input = apply_chat_template(messages)
+output = model.generate(input)
+response = load_json(output)
+loss = calculate_score(response, expected_scores)
