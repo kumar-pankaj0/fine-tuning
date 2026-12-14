@@ -86,7 +86,7 @@ def calculate_loss(response: dict | None, expected_output: dict) -> float:
 
 def main():
     eval_dataset = Dataset.from_json(
-        "./datasets/judge_model_dataset/data/output/data_eval.json"
+        "./datasets/judge_data_generation/data/output/data_eval.json"
     )
     model, tokenizer = load_model("kumar-pankaj0/qwen3.5-4b-stt-judge")
 
@@ -123,9 +123,13 @@ def main():
     print(f"Overall Mean Absolute Error (MAE): {sum(all_losses) / len(all_losses):.4f}")
     print("\n=== MAE BY CATEGORY ===")
     for cat, losses in sorted(
-        category_losses.items(), key=lambda item: sum(item[1]) / len(item[1]), reverse=True
+        category_losses.items(),
+        key=lambda item: sum(item[1]) / len(item[1]),
+        reverse=True,
     ):
-        print(f"{cat:<32} | MAE: {sum(losses) / len(losses):.4f} ({len(losses)} samples)")
+        print(
+            f"{cat:<32} | MAE: {sum(losses) / len(losses):.4f} ({len(losses)} samples)"
+        )
 
 
 if __name__ == "__main__":

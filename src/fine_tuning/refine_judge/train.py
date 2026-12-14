@@ -128,10 +128,10 @@ def train_distributed():
         return formatted_judge_dataset
 
     formatted_judge_dataset = format_dataset(
-        path="./datasets/judge_model_dataset/data/output/data_full.json"
+        path="./datasets/judge_data_generation/data/output/data_full.json"
     )
     eval_judge_dataset = format_dataset(
-        path="./datasets/judge_model_dataset/data/output/data_eval.json"
+        path="./datasets/judge_data_generation/data/output/data_eval.json"
     )
 
     # Ensure tokenizer has a pad token set so it can create attention masks properly

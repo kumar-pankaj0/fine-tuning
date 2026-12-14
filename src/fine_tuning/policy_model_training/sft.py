@@ -77,12 +77,12 @@ def format_dataset(train_path: str = None, eval_path: str = None):
             os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
-                    "../../../datasets/policy_model_dataset/data/sft_train.json",
+                    "../../../datasets/sft_data_generation/data/sft_train.json",
                 )
             ),
-            "./fine-tuning/datasets/policy_model_dataset/data/sft_train.json",
-            "./datasets/policy_model_dataset/data/sft_train.json",
-            "/kaggle/working/fine-tuning/datasets/policy_model_dataset/data/sft_train.json",
+            "./fine-tuning/datasets/sft_data_generation/data/sft_train.json",
+            "./datasets/sft_data_generation/data/sft_train.json",
+            "/kaggle/working/fine-tuning/datasets/sft_data_generation/data/sft_train.json",
         ]
         train_path = next((c for c in train_candidates if os.path.exists(c)), train_candidates[0])
 
@@ -91,12 +91,12 @@ def format_dataset(train_path: str = None, eval_path: str = None):
             os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
-                    "../../../datasets/policy_model_dataset/data/sft_eval.json",
+                    "../../../datasets/sft_data_generation/data/sft_eval.json",
                 )
             ),
-            "./fine-tuning/datasets/policy_model_dataset/data/sft_eval.json",
-            "./datasets/policy_model_dataset/data/sft_eval.json",
-            "/kaggle/working/fine-tuning/datasets/policy_model_dataset/data/sft_eval.json",
+            "./fine-tuning/datasets/sft_data_generation/data/sft_eval.json",
+            "./datasets/sft_data_generation/data/sft_eval.json",
+            "/kaggle/working/fine-tuning/datasets/sft_data_generation/data/sft_eval.json",
         ]
         eval_path = next((c for c in eval_candidates if os.path.exists(c)), eval_candidates[0])
 

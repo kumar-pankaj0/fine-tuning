@@ -85,13 +85,13 @@ def format_dataset(tokenizer, dataset_path=None):
             os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
-                    "../../../datasets/policy_model_dataset/data/sft_eval.json",
+                    "../../../datasets/sft_data_generation/data/sft_eval.json",
                 )
             ),
-            "./fine-tuning/datasets/policy_model_dataset/data/sft_eval.json",
-            "./datasets/policy_model_dataset/data/sft_eval.json",
-            "/kaggle/working/fine-tuning/datasets/policy_model_dataset/data/sft_eval.json",
-            "/kaggle/working/datasets/policy_model_dataset/data/sft_eval.json",
+            "./fine-tuning/datasets/sft_data_generation/data/sft_eval.json",
+            "./datasets/sft_data_generation/data/sft_eval.json",
+            "/kaggle/working/fine-tuning/datasets/sft_data_generation/data/sft_eval.json",
+            "/kaggle/working/datasets/sft_data_generation/data/sft_eval.json",
             "./data/sft_eval.json",
         ]
         dataset_path = next((c for c in candidates if os.path.exists(c)), candidates[0])
