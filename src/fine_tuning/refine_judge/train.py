@@ -7,6 +7,7 @@ def train_distributed():
     from unsloth.chat_templates import (
         train_on_responses_only,
     )
+    from transformers import EarlyStoppingCallback, TrainingArguments
     from datasets import Dataset
     import json
 
@@ -27,7 +28,7 @@ def train_distributed():
     # 2. Set up LoRA adapters
     model_judge = FastLanguageModel.get_peft_model(
         model_judge,
-        r=64,
+        r=16,
         target_modules=[
             "q_proj",
             "k_proj",
@@ -37,8 +38,8 @@ def train_distributed():
             "up_proj",
             "down_proj",
         ],
-        lora_alpha=128,
-        lora_dropout=0,
+        lora_alpha=32,
+        lora_dropout=0.05,
         bias="none",
         use_gradient_checkpointing="unsloth",
         random_state=3407,
@@ -154,27 +155,28 @@ def train_distributed():
             gradient_accumulation_steps=4,
             per_device_eval_batch_size=4,
             warmup_steps=0.1,
-            num_train_epochs=3,
-            learning_rate=2e-4,
+            num_train_epochs=2,
+            learning_rate=1e-4,
             eval_strategy="steps",
-            eval_steps=100,
+            eval_steps=50,
             fp16=not is_bfloat16_supported(),
             bf16=is_bfloat16_supported(),
             logging_steps=1,
             optim="adamw_8bit",
-            weight_decay=0.01,
+            weight_decay=0.05,
             lr_scheduler_type="cosine",
             seed=3407,
             output_dir="/kaggle/working/qwen_judge_checkpoints",
             load_best_model_at_end=True,
             metric_for_best_model="eval_loss",
             save_strategy="steps",
-            save_steps=100,
-            save_total_limit=1,
+            save_steps=50,
+            save_total_limit=2,
             report_to="none",
             ddp_find_unused_parameters=False,  # CRITICAL: Required for multi-GPU with PEFT/LoRA
             dataloader_num_workers=2,  # Speeds up batching across processes
         ),
+        callbacks=[EarlyStoppingCallback(early_stopping_patience=2)],
     )
 
     # Mask out system prompt and user query so loss is only calculated on the assistant output
