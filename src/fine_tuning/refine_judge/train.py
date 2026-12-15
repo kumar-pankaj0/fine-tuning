@@ -19,7 +19,7 @@ def train_distributed():
 
     # 1. Load the model and tokenizer
     model_judge, tokenizer_judge = FastLanguageModel.from_pretrained(
-        model_name="unsloth/Qwen3.5-4B",
+        model_name="ibm-granite/granite-4.2-3b",
         max_seq_length=max_seq_length,
         dtype=dtype,
         load_in_4bit=load_in_4bit,
@@ -45,7 +45,7 @@ def train_distributed():
         random_state=3407,
     )
 
-    print("Qwen3.5-4B successfully configured with LoRA adapters!")
+    print("Granite 4.2 3B successfully configured with LoRA adapters!")
 
     # Keep system prompt minimal so fine-tuning learns the rubric from data_full.json
     judge_system_prompt = (
@@ -166,7 +166,7 @@ def train_distributed():
             weight_decay=0.05,
             lr_scheduler_type="cosine",
             seed=3407,
-            output_dir="/kaggle/working/qwen_judge_checkpoints",
+            output_dir="/kaggle/working/granite_judge_checkpoints",
             load_best_model_at_end=True,
             metric_for_best_model="eval_loss",
             save_strategy="steps",
@@ -192,7 +192,7 @@ def train_distributed():
     # Run the trainer
     trainer_judge.train()
     if trainer_judge.is_world_process_zero():
-        best_dir = "/kaggle/working/qwen_judge_best"
+        best_dir = "/kaggle/working/granite_judge_best"
         trainer_judge.save_model(best_dir)
         tokenizer_judge.save_pretrained(best_dir)
 
