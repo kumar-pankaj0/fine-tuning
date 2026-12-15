@@ -88,7 +88,7 @@ def main():
     eval_dataset = Dataset.from_json(
         "./datasets/judge_data_generation/data/output/data_eval.json"
     )
-    model, tokenizer = load_model("kumar-pankaj0/qwen3.5-4b-stt-judge")
+    model, tokenizer = load_model("pankaj0/qwen3.5-4b-stt-judge")
 
     all_losses = []
     category_losses = defaultdict(list)
