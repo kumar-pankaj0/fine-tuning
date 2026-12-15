@@ -191,6 +191,10 @@ def train_distributed():
 
     # Run the trainer
     trainer_judge.train()
+    if trainer_judge.is_world_process_zero():
+        best_dir = "/kaggle/working/qwen_judge_best"
+        trainer_judge.save_model(best_dir)
+        tokenizer_judge.save_pretrained(best_dir)
 
 
 if __name__ == "__main__":
