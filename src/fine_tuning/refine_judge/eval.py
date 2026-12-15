@@ -1,3 +1,4 @@
+import argparse
 import json
 from collections import defaultdict
 import torch
@@ -25,6 +26,7 @@ def load_model(repo_name: str):
     FastLanguageModel.for_inference(model)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"  # left padding so batched generation works
     return model, tokenizer
 
 
@@ -50,8 +52,27 @@ def format_input(tokenizer, user_prompt, system_prompt, device):
     ).to(device)
 
 
-def decode_output(tokenizer, raw_output, prompt_len):
-    generated_tokens = raw_output[0][prompt_len:]
+def format_batch(tokenizer, eval_samples: list[dict], system_prompt: str, device):
+    conversations = [
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": create_user_prompt(sample)},
+        ]
+        for sample in eval_samples
+    ]
+    return tokenizer.apply_chat_template(
+        conversations,
+        tokenize=True,
+        enable_thinking=False,
+        add_generation_prompt=True,
+        padding=True,
+        return_dict=True,
+        return_tensors="pt",
+    ).to(device)
+
+
+def decode_output(tokenizer, raw_output, prompt_len, row: int = 0):
+    generated_tokens = raw_output[row][prompt_len:]
     text = tokenizer.decode(generated_tokens, skip_special_tokens=True).strip()
     return text
 
@@ -85,6 +106,14 @@ def calculate_loss(response: dict | None, expected_output: dict) -> float:
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--metrics",
+        action="store_true",
+        help="Evaluate with batched generation and print per-category MAE.",
+    )
+    args = parser.parse_args()
+
     eval_dataset = Dataset.from_json(
         "./datasets/judge_data_generation/data/output/data_eval.json"
     )
@@ -94,29 +123,54 @@ def main():
     category_losses = defaultdict(list)
     invalid_json_count = 0
 
-    with torch.inference_mode():
-        for sample_idx, eval_sample in enumerate(eval_dataset):
-            category = eval_sample["category"]
-            print(f"evaluation {sample_idx} \n category : {category}")
+    if args.metrics:
+        batch_size = 16
+        with torch.inference_mode():
+            for start in range(0, len(eval_dataset), batch_size):
+                batch_samples = [
+                    eval_dataset[i]
+                    for i in range(start, min(start + batch_size, len(eval_dataset)))
+                ]
+                input_message = format_batch(
+                    tokenizer, batch_samples, system_prompt, model.device
+                )
+                raw_output: torch.Tensor = model.generate(
+                    **input_message, max_new_tokens=128, do_sample=False
+                )
+                prompt_len = input_message["input_ids"].shape[-1]
+                for row, eval_sample in enumerate(batch_samples):
+                    output: str = decode_output(tokenizer, raw_output, prompt_len, row)
+                    response: dict | None = load_json(output)
+                    if response is None:
+                        invalid_json_count += 1
+                    loss: float = calculate_loss(response, eval_sample["output"])
+                    all_losses.append(loss)
+                    category_losses[eval_sample["category"]].append(loss)
+                print(f"evaluated {start + len(batch_samples)}/{len(eval_dataset)}")
+    else:
+        with torch.inference_mode():
+            for sample_idx, eval_sample in enumerate(eval_dataset):
+                category = eval_sample["category"]
+                print(f"evaluation {sample_idx} \n category : {category}")
 
-            user_prompt: str = create_user_prompt(eval_sample)
-            input_message = format_input(
-                tokenizer, user_prompt, system_prompt, model.device
-            )
-            raw_output: torch.Tensor = model.generate(
-                **input_message, max_new_tokens=128, do_sample=False
-            )
-            prompt_len = input_message["input_ids"].shape[-1]
-            output: str = decode_output(tokenizer, raw_output, prompt_len)
-            response: dict | None = load_json(output)
-            if response is None:
-                invalid_json_count += 1
-            loss: float = calculate_loss(response, eval_sample["output"])
-            all_losses.append(loss)
-            category_losses[category].append(loss)
-            print(
-                f"loss (MAE) : {loss:.2f} \n input : \n {eval_sample['input']} \n judge_score : \n {response}"
-            )
+                user_prompt: str = create_user_prompt(eval_sample)
+                input_message = format_input(
+                    tokenizer, user_prompt, system_prompt, model.device
+                )
+                raw_output: torch.Tensor = model.generate(
+                    **input_message, max_new_tokens=128, do_sample=False
+                )
+                prompt_len = input_message["input_ids"].shape[-1]
+                output: str = decode_output(tokenizer, raw_output, prompt_len)
+                response: dict | None = load_json(output)
+                if response is None:
+                    invalid_json_count += 1
+                loss: float = calculate_loss(response, eval_sample["output"])
+                all_losses.append(loss)
+                category_losses[category].append(loss)
+                print(
+                    f"loss (MAE) : {loss:.2f} \n input : \n {eval_sample['input']} \n judge_score : \n {response}"
+                )
 
     print("\n=== EVAL SUMMARY ===")
     print(f"Total samples: {len(all_losses)} | Invalid JSON: {invalid_json_count}")
