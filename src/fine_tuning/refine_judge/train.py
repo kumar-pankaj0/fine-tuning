@@ -7,7 +7,7 @@ def train_distributed():
     from unsloth.chat_templates import (
         train_on_responses_only,
     )
-    from transfomers import EarlyStoppingCallback, TrainingArguments
+    from transformers import EarlyStoppingCallback, TrainingArguments
     from datasets import Dataset
     import json
 
