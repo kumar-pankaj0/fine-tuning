@@ -67,6 +67,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def load_model(repo_name: str):
     """Load the fine-tuned model and left-padded tokenizer for inference."""
     from unsloth import FastLanguageModel
+    from transformers import AutoModelForCausalLM
 
     model, tokenizer = FastLanguageModel.from_pretrained(
         model_name=repo_name,
@@ -115,12 +116,11 @@ def _apply_chat_template(
         "tokenize": True,
         "add_generation_prompt": True,
         "return_dict": True,
+        "enable_thinking": False,
         "return_tensors": "pt",
     }
     if padding:
         kwargs["padding"] = True
-    if "enable_thinking" in inspect.signature(tokenizer.apply_chat_template).parameters:
-        kwargs["enable_thinking"] = False
     return tokenizer.apply_chat_template(conversations, **kwargs).to(device)
 
 

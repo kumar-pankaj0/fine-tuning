@@ -1,7 +1,21 @@
 import argparse
 import inspect
 import os
-from typing import Any
+from typing import Any, Protocol
+
+
+class UnslothModel(Protocol):
+    def save_pretrained(self, save_directory: str, *args: Any, **kwargs: Any) -> None: ...
+    def push_to_hub_merged(
+        self,
+        repo_id: str,
+        tokenizer: Any = None,
+        *,
+        save_method: str = "merged_16bit",
+        token: str | None = None,
+        **kwargs: Any,
+    ) -> None: ...
+
 
 POLICY_SYSTEM_PROMPT = (
     "You are an expert speech-to-text post-processor. "
@@ -79,8 +93,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--eval-steps", type=int, default=50)
     parser.add_argument("--save-steps", type=int, default=50)
     parser.add_argument("--logging-steps", type=int, default=10)
-    parser.add_argument("--lora-r", type=int, default=64)
-    parser.add_argument("--lora-alpha", type=int, default=128)
+    parser.add_argument("--lora-r", type=int, default=16)
+    parser.add_argument("--lora-alpha", type=int, default=32)
+    parser.add_argument("--lora-dropout", type=float, default=0.05)
     parser.add_argument(
         "--no-4bit", action="store_true", help="Disable 4-bit model loading."
     )
@@ -129,9 +144,10 @@ def load_model_and_tokenizer(
         model,
         r=args.lora_r,
         lora_alpha=args.lora_alpha,
-        lora_dropout=0,
+        lora_dropout=args.lora_dropout,
         bias="none",
         use_gradient_checkpointing="unsloth",
+        random_state=3407,
         target_modules=[
             "q_proj",
             "k_proj",
@@ -257,7 +273,7 @@ def build_trainer(
 
 def save_and_push_model(
     trainer: Any,
-    model: Any,
+    model: UnslothModel,
     tokenizer: Any,
     args: argparse.Namespace,
     hf_token: str | None,
@@ -274,8 +290,12 @@ def save_and_push_model(
         if hf_token and not args.no_push:
             print(f"Pushing trained model to Hugging Face Hub: {args.hf_repo}...")
             create_repo(args.hf_repo, token=hf_token, exist_ok=True)
-            model.push_to_hub(args.hf_repo, token=hf_token)
-            tokenizer.push_to_hub(args.hf_repo, token=hf_token)
+            model.push_to_hub_merged(
+                args.hf_repo,
+                tokenizer,
+                save_method="merged_16bit",
+                token=hf_token,
+            )
 
 
 def main() -> None:
