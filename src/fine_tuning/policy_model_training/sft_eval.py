@@ -69,10 +69,9 @@ def load_model(repo_name: str):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     model = AutoModelForCausalLM.from_pretrained(
-        model_name=repo_name,
-        max_seq_length=2048,
+        repo_name,
         device_map="auto",
-        load_in_4bit=True,
+        torch_dtype="auto",
     )
     model.eval()
     tokenizer = AutoTokenizer.from_pretrained(repo_name)
