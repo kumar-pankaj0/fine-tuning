@@ -1,21 +1,7 @@
 import argparse
 import inspect
 import os
-from typing import Any, Protocol
-
-
-class UnslothModel(Protocol):
-    def save_pretrained(self, save_directory: str, *args: Any, **kwargs: Any) -> None: ...
-    def push_to_hub_merged(
-        self,
-        repo_id: str,
-        tokenizer: Any = None,
-        *,
-        save_method: str = "merged_16bit",
-        token: str | None = None,
-        **kwargs: Any,
-    ) -> None: ...
-
+from typing import Any
 
 POLICY_SYSTEM_PROMPT = (
     "You are an expert speech-to-text post-processor. "
@@ -90,8 +76,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--warmup-steps", type=float, default=0.1)
-    parser.add_argument("--eval-steps", type=int, default=50)
-    parser.add_argument("--save-steps", type=int, default=50)
+    parser.add_argument("--eval-steps", type=int, default=100)
+    parser.add_argument("--save-steps", type=int, default=100)
     parser.add_argument("--logging-steps", type=int, default=10)
     parser.add_argument("--lora-r", type=int, default=16)
     parser.add_argument("--lora-alpha", type=int, default=32)
@@ -107,10 +93,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def _apply_chat_template(tokenizer: Any, messages: list[dict[str, str]]) -> str:
     """Format one chat conversation with enable_thinking disabled when supported."""
-    kwargs: dict[str, Any] = {"tokenize": False, "add_generation_prompt": False}
-    if "enable_thinking" in inspect.signature(tokenizer.apply_chat_template).parameters:
-        kwargs["enable_thinking"] = False
-    return tokenizer.apply_chat_template(messages, **kwargs)
+
+    return tokenizer.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=False, enable_thinking=False
+    )
 
 
 def _process_batch_examples(
@@ -273,7 +259,7 @@ def build_trainer(
 
 def save_and_push_model(
     trainer: Any,
-    model: UnslothModel,
+    model: Any,
     tokenizer: Any,
     args: argparse.Namespace,
     hf_token: str | None,

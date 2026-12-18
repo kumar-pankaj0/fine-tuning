@@ -66,17 +66,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def load_model(repo_name: str):
     """Load the fine-tuned model and left-padded tokenizer for inference."""
-    from unsloth import FastLanguageModel
-    from transformers import AutoModelForCausalLM
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    model, tokenizer = FastLanguageModel.from_pretrained(
+    model = AutoModelForCausalLM.from_pretrained(
         model_name=repo_name,
         max_seq_length=2048,
-        dtype=None,
+        device_map="auto",
         load_in_4bit=True,
-        trust_remote_code=True,
     )
-    FastLanguageModel.for_inference(model)
+    model.eval()
+    tokenizer = AutoTokenizer.from_pretrained(repo_name)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
