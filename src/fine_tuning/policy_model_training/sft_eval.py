@@ -72,9 +72,10 @@ def load_model(repo_name: str):
         repo_name,
         device_map="auto",
         torch_dtype="auto",
+        trust_remote_code=True,
     )
     model.eval()
-    tokenizer = AutoTokenizer.from_pretrained(repo_name)
+    tokenizer = AutoTokenizer.from_pretrained(repo_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"

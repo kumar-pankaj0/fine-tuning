@@ -212,6 +212,9 @@ def build_trainer(
                     )
 
     training_args = SFTConfig(
+        packing=True,
+        eval_packing=False,
+        packing_strategy="bfd",
         load_best_model_at_end=True,
         metric_for_best_model="eval_loss",
         greater_is_better=False,
