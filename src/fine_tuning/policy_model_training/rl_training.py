@@ -91,6 +91,34 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--max-seq-length", type=int, default=2048)
     parser.add_argument(
+        "--max-completion-length",
+        type=int,
+        default=512,
+        help="Max tokens the policy model can generate per reply.",
+    )
+    parser.add_argument(
+        "--num-generations",
+        type=int,
+        default=8,
+        help="Number of replies generated per prompt (lower to 4 if GPU runs out of memory).",
+    )
+    parser.add_argument(
+        "--gradient-accumulation-steps",
+        type=int,
+        default=4,
+        help="Number of micro-batches combined before each optimizer step.",
+    )
+    parser.add_argument(
+        "--fp32",
+        action="store_true",
+        help="Run policy model compute in float32 instead of fp16 (needed if Qwen3.5 fails in fp16).",
+    )
+    parser.add_argument(
+        "--judge-fp32",
+        action="store_true",
+        help="Run 4-bit judge compute in float32 instead of fp16.",
+    )
+    parser.add_argument(
         "--max-steps",
         type=int,
         default=150,
@@ -137,7 +165,7 @@ def resolve_checkpoint_path(checkpoint: str | None, max_steps: int) -> str | Non
                     f"Checkpoint global_step ({saved_step}) >= --max-steps ({max_steps}). "
                     f"Pass --max-steps higher than {saved_step} (for example {saved_step + 500})."
                 )
-        except OSError, json.JSONDecodeError:
+        except (OSError, json.JSONDecodeError):
             pass
 
     return resolved
@@ -160,7 +188,7 @@ def load_models(args: argparse.Namespace, local_rank: int, device: str):
     policy_model, policy_tokenizer = FastLanguageModel.from_pretrained(
         model_name=args.model_name,
         max_seq_length=args.max_seq_length,
-        dtype=None,
+        dtype=(torch.float32 if args.fp32 else None),
         load_in_4bit=True,
         device_map=({"": local_rank} if torch.cuda.is_available() else None),
     )
@@ -170,6 +198,7 @@ def load_models(args: argparse.Namespace, local_rank: int, device: str):
         lora_alpha=args.lora_alpha,
         lora_dropout=args.lora_dropout,
         bias="none",
+        use_gradient_checkpointing="unsloth",
         target_modules=[
             "q_proj",
             "k_proj",
@@ -190,7 +219,7 @@ def load_models(args: argparse.Namespace, local_rank: int, device: str):
     judge_bnb_config = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.float16,
+        bnb_4bit_compute_dtype=(torch.float32 if args.judge_fp32 else torch.float16),
     )
     judge_tokenizer = AutoTokenizer.from_pretrained(args.judge_model)
     assert judge_tokenizer is not None, "Judge tokenizer failed to load."
@@ -672,8 +701,8 @@ def build_trainer(
     grpo_config = GRPOConfig(
         output_dir=args.output_dir,
         per_device_train_batch_size=1,
-        gradient_accumulation_steps=4,
-        num_generations=8,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
+        num_generations=args.num_generations,
         max_steps=args.max_steps,
         learning_rate=5e-6,
         lr_scheduler_type="cosine",
@@ -681,12 +710,12 @@ def build_trainer(
         temperature=0.7,
         top_p=0.9,
         bf16=False,
-        fp16=True,
+        fp16=not args.fp32,
         seed=42,
         ddp_find_unused_parameters=False,
         logging_steps=1,
         # Longest raw_asr in grpo_train.json is ~1105 chars (~250-300 tokens), so 512 fits cleanly.
-        max_completion_length=512,
+        max_completion_length=args.max_completion_length,
         save_strategy="steps",
         save_steps=50,
         report_to="none",
