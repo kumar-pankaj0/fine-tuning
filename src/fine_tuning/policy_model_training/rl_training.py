@@ -209,6 +209,15 @@ def load_models(args: argparse.Namespace, local_rank: int, device: str):
             "down_proj",
         ],
     )
+    # Vision-text models (like Qwen3.5) return a processor wrapper; GRPO needs the inner text tokenizer.
+    if hasattr(policy_tokenizer, "tokenizer"):
+        policy_tokenizer = policy_tokenizer.tokenizer
+    if policy_tokenizer.pad_token is None:
+        policy_tokenizer.pad_token = policy_tokenizer.eos_token
+    if policy_tokenizer.pad_token_id is None:
+        policy_tokenizer.pad_token_id = policy_tokenizer.eos_token_id
+    policy_tokenizer.padding_side = "left"
+
     # Apply llama-3.1 template only for Llama so Qwen models keep their own chat template.
     if "llama" in args.model_name.lower():
         policy_tokenizer = get_chat_template(
@@ -476,9 +485,7 @@ def sample_view(
     """
     valid_indices = [i for i, r in enumerate(rewards) if r is not None]
     if not valid_indices:
-        print(
-            "\n=== GROUP CHECK: all judge outputs were invalid JSON ===", flush=True
-        )
+        print("\n=== GROUP CHECK: all judge outputs were invalid JSON ===", flush=True)
         return
 
     best_i = max(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
@@ -659,6 +666,7 @@ def make_judge_reward_fn(
 
 def build_trainer(
     policy_model: Any,
+    policy_tokenizer: Any,
     reward_fn: Any,
     train_dataset: Any,
     args: argparse.Namespace,
@@ -725,6 +733,7 @@ def build_trainer(
 
     trainer = GRPOTrainer(
         model=policy_model,
+        processing_class=policy_tokenizer,
         reward_funcs=[reward_fn],
         args=grpo_config,
         train_dataset=train_dataset,
@@ -809,7 +818,14 @@ def main() -> None:
     reward_fn = make_judge_reward_fn(
         judge_model, judge_tokenizer, device, log_file, quick_view_file, local_rank
     )
-    trainer = build_trainer(policy_model, reward_fn, train_dataset, args, log_file)
+    trainer = build_trainer(
+        policy_model,
+        policy_tokenizer,
+        reward_fn,
+        train_dataset,
+        args,
+        log_file,
+    )
 
     if resume_checkpoint_path:
         print(
