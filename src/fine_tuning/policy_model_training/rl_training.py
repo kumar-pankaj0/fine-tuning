@@ -466,14 +466,14 @@ def format_judge_prompts(
 
 
 def _format_judge_scores(metrics: dict[str, float]) -> str:
-    """Format the 4 judge scores into one short readable string."""
+    """Format the 4 judge scores into one readable string with clear spacing."""
     if not metrics:
         return "no scores"
     return (
-        f"F={metrics.get('faithfulness', 0):.1f} "
-        f"N={metrics.get('noise_removed', 0):.1f} "
-        f"E={metrics.get('errors_fixed', 0):.1f} "
-        f"Fmt={metrics.get('formatting', 0):.1f}"
+        f"faithfulness={metrics.get('faithfulness', 0):.1f}  |  "
+        f"noise_removed={metrics.get('noise_removed', 0):.1f}  |  "
+        f"errors_fixed={metrics.get('errors_fixed', 0):.1f}  |  "
+        f"formatting={metrics.get('formatting', 0):.1f}"
     )
 
 
@@ -483,40 +483,71 @@ def sample_view(
     rewards: list[float | None],
     detailed_metrics: list[dict[str, float]],
 ) -> None:
-    """Print the best and worst reply from one batch so you can check quality during training.
+    """Print the best and worst reply for the SAME prompt so scores are always accurate.
 
     Steps:
-    1. Keep only replies with a valid reward (skip None from broken judge JSON).
-    2. Pick the highest-reward reply (best_i) and lowest-reward reply (worst_i).
-    3. Keep real newlines so you can see actual line and paragraph breaks.
-    4. Print gap, RAW input, BEST reply, and WORST reply right away (flush=True).
+    1. Group all replies by their exact raw_input text so different prompts never mix.
+    2. For each prompt group, collect valid indices (skip None from broken judge JSON).
+    3. Pick the prompt group with the largest reward gap (best - worst).
+    4. Print full RAW, BEST, and WORST text with real newlines and clean spacing.
     """
-    valid_indices = [i for i, r in enumerate(rewards) if r is not None]
-    if not valid_indices:
-        print("\n=== GROUP CHECK: all judge outputs were invalid JSON ===", flush=True)
+    prompt_groups: dict[str, list[int]] = {}
+    for i, raw_item in enumerate(raw_inputs):
+        key = _extract_text(raw_item)
+        prompt_groups.setdefault(key, []).append(i)
+
+    best_group: tuple[float, str, int, int, int, int] | None = None
+    for raw_text, indices in prompt_groups.items():
+        valid_indices = [i for i in indices if rewards[i] is not None]
+        if not valid_indices:
+            continue
+        best_i = max(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
+        worst_i = min(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
+        best_r = rewards[best_i]
+        worst_r = rewards[worst_i]
+        assert best_r is not None and worst_r is not None
+        gap = best_r - worst_r
+        candidate = (gap, raw_text, best_i, worst_i, len(valid_indices), len(indices))
+        if best_group is None or candidate[0] > best_group[0]:
+            best_group = candidate
+
+    if best_group is None:
+        print(
+            "\n" + "=" * 72 + "\n"
+            "GROUP CHECK | All judge outputs in this batch were invalid JSON\n"
+            + "=" * 72 + "\n",
+            flush=True,
+        )
         return
 
-    best_i = max(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
-    worst_i = min(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
+    gap, raw_text, best_i, worst_i, valid_count, total_count = best_group
     best_reward = rewards[best_i]
     worst_reward = rewards[worst_i]
     assert best_reward is not None and worst_reward is not None
-    gap = best_reward - worst_reward
 
-    raw_text = _extract_text(raw_inputs[best_i])
     best_text = _extract_text(completions[best_i])
     worst_text = _extract_text(completions[worst_i])
 
-    print(f"\n=== GROUP CHECK (gap={gap:.3f}) ===", flush=True)
-    print(f"RAW   :\n{raw_text}", flush=True)
+    line = "=" * 72
+    print(f"\n{line}", flush=True)
     print(
-        f"BEST  : [R={best_reward:.3f} | {_format_judge_scores(detailed_metrics[best_i])}]\n{best_text}",
+        f"GROUP CHECK  |  Valid replies: {valid_count}/{total_count}  |  Reward gap: {gap:.3f}",
         flush=True,
     )
+    print(f"{line}\n", flush=True)
+    print("RAW INPUT:", flush=True)
+    print(f"{raw_text}\n", flush=True)
     print(
-        f"WORST : [R={worst_reward:.3f} | {_format_judge_scores(detailed_metrics[worst_i])}]\n{worst_text}",
+        f"BEST   [reward={best_reward:.3f}]  {_format_judge_scores(detailed_metrics[best_i])}",
         flush=True,
     )
+    print(f"{best_text}\n", flush=True)
+    print(
+        f"WORST  [reward={worst_reward:.3f}]  {_format_judge_scores(detailed_metrics[worst_i])}",
+        flush=True,
+    )
+    print(f"{worst_text}\n", flush=True)
+    print(f"{line}\n", flush=True)
 
 
 def make_judge_reward_fn(
