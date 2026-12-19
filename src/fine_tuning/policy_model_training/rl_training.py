@@ -103,6 +103,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Number of replies generated per prompt (lower to 4 if GPU runs out of memory).",
     )
     parser.add_argument(
+        "--batch-size",
+        "--per-device-train-batch-size",
+        dest="batch_size",
+        type=int,
+        default=4,
+        help="Per-device train batch size (lower to 1 or 2 if GPU runs out of memory).",
+    )
+    parser.add_argument(
         "--gradient-accumulation-steps",
         type=int,
         default=4,
@@ -708,7 +716,7 @@ def build_trainer(
 
     grpo_config = GRPOConfig(
         output_dir=args.output_dir,
-        per_device_train_batch_size=1,
+        per_device_train_batch_size=args.batch_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         num_generations=args.num_generations,
         max_steps=args.max_steps,
