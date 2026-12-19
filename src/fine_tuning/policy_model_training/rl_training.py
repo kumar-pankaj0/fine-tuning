@@ -515,7 +515,8 @@ def sample_view(
         print(
             "\n" + "=" * 72 + "\n"
             "GROUP CHECK | All judge outputs in this batch were invalid JSON\n"
-            + "=" * 72 + "\n",
+            + "=" * 72
+            + "\n",
             flush=True,
         )
         return
@@ -753,7 +754,7 @@ def build_trainer(
         max_steps=args.max_steps,
         learning_rate=5e-6,
         lr_scheduler_type="cosine",
-        optim="paged_adamw_8bit",
+        optim="adamw_torch",
         temperature=0.7,
         top_p=0.9,
         bf16=False,
