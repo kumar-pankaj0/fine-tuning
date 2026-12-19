@@ -419,12 +419,69 @@ def format_judge_prompts(
     return batch_inputs
 
 
+def _format_judge_scores(metrics: dict[str, float]) -> str:
+    """Format the 4 judge scores into one short readable string."""
+    if not metrics:
+        return "no scores"
+    return (
+        f"F={metrics.get('faithfulness', 0):.1f} "
+        f"N={metrics.get('noise_removed', 0):.1f} "
+        f"E={metrics.get('errors_fixed', 0):.1f} "
+        f"Fmt={metrics.get('formatting', 0):.1f}"
+    )
+
+
+def sample_view(
+    raw_inputs: list[Any],
+    completions: list[Any],
+    rewards: list[float | None],
+    detailed_metrics: list[dict[str, float]],
+) -> None:
+    """Print the best and worst reply from one batch so you can check quality during training.
+
+    Steps:
+    1. Keep only replies with a valid reward (skip None from broken judge JSON).
+    2. Pick the highest-reward reply (best_i) and lowest-reward reply (worst_i).
+    3. Keep real newlines so you can see actual line and paragraph breaks.
+    4. Print gap, RAW input, BEST reply, and WORST reply right away (flush=True).
+    """
+    valid_indices = [i for i, r in enumerate(rewards) if r is not None]
+    if not valid_indices:
+        print(
+            "\n=== GROUP CHECK: all judge outputs were invalid JSON ===", flush=True
+        )
+        return
+
+    best_i = max(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
+    worst_i = min(valid_indices, key=lambda i: rewards[i])  # type: ignore[arg-type,return-value]
+    best_reward = rewards[best_i]
+    worst_reward = rewards[worst_i]
+    assert best_reward is not None and worst_reward is not None
+    gap = best_reward - worst_reward
+
+    raw_text = _extract_text(raw_inputs[best_i])
+    best_text = _extract_text(completions[best_i])
+    worst_text = _extract_text(completions[worst_i])
+
+    print(f"\n=== GROUP CHECK (gap={gap:.3f}) ===", flush=True)
+    print(f"RAW   :\n{raw_text}", flush=True)
+    print(
+        f"BEST  : [R={best_reward:.3f} | {_format_judge_scores(detailed_metrics[best_i])}]\n{best_text}",
+        flush=True,
+    )
+    print(
+        f"WORST : [R={worst_reward:.3f} | {_format_judge_scores(detailed_metrics[worst_i])}]\n{worst_text}",
+        flush=True,
+    )
+
+
 def make_judge_reward_fn(
     judge_model: Any,
     judge_tokenizer: Any,
     judge_device: str,
     log_file: str,
     quick_view_file: str,
+    local_rank: int = 0,
 ):
     """Build and return the judge_reward function that GRPOTrainer calls after each batch.
 
@@ -562,6 +619,9 @@ def make_judge_reward_fn(
                 f_quick.write(
                     json.dumps(quick_record, ensure_ascii=False, indent=2) + "\n\n"
                 )
+        # Print best vs worst reply from this group on GPU 0 only so logs stay readable.
+        if local_rank == 0:
+            sample_view(raw_inputs, completions, rewards, detailed_metrics)
 
         return rewards
 
@@ -718,7 +778,7 @@ def main() -> None:
     )
     train_dataset = format_dataset(args.train_path, policy_tokenizer)
     reward_fn = make_judge_reward_fn(
-        judge_model, judge_tokenizer, device, log_file, quick_view_file
+        judge_model, judge_tokenizer, device, log_file, quick_view_file, local_rank
     )
     trainer = build_trainer(policy_model, reward_fn, train_dataset, args, log_file)
 
